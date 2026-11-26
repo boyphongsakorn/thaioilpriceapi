@@ -12,7 +12,7 @@ ENV TZ=Asia/Bangkok
 #RUN npm install
 #COPY . .
 
-RUN npm install -g pnpm
+RUN npm install -g pnpm@9
 COPY package*.json ./
 COPY pnpm-*.yaml ./
 # RUN pnpm fetch --prod
