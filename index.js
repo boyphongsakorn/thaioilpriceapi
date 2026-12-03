@@ -314,33 +314,40 @@ async function getData() {
     // });
     // let pttbody = await pttprice.json();
 
-    const pttprice = await fetch("https://www.pttor.com/wp-admin/admin-ajax.php", {
-        "headers": {
-          "accept": "*/*",
-          "accept-language": "th-TH,th;q=0.9,en;q=0.8",
-          "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
-          "priority": "u=1, i",
-          "sec-ch-ua": "\"Not(A:Brand\";v=\"99\", \"Google Chrome\";v=\"133\", \"Chromium\";v=\"133\"",
-          "sec-ch-ua-mobile": "?0",
-          "sec-ch-ua-platform": "\"macOS\"",
-          "sec-fetch-dest": "empty",
-          "sec-fetch-mode": "cors",
-          "sec-fetch-site": "same-origin",
-          "x-requested-with": "XMLHttpRequest",
-          "cookie": "_ga=GA1.1.831413899.1739374030; hidecta=no; OptanonConsent=isGpcEnabled=0&datestamp=Wed+Feb+12+2025+22%3A27%3A14+GMT%2B0700+(Indochina+Time)&version=202409.2.0&browserGpcFlag=0&isIABGlobal=false&hosts=&landingPath=NotLandingPage&groups=C0001%3A1%2CC0002%3A0%2CC0004%3A0&AwaitingReconsent=false; _ga_P1MB04T1HD=GS1.1.1739374029.1.1.1739374035.0.0.0; pll_language=en",
-          "Referer": "https://www.pttor.com/news/oil-price",
-          "Referrer-Policy": "strict-origin-when-cross-origin"
-        },
-        "body": "action=fetch_oil_prices&province=%E0%B8%81%E0%B8%A3%E0%B8%B8%E0%B8%87%E0%B9%80%E0%B8%97%E0%B8%9E%E0%B8%A1%E0%B8%AB%E0%B8%B2%E0%B8%99%E0%B8%84%E0%B8%A3&month="+(date1.getMonth() + 1)+"&year="+(date1.getFullYear() + 543),
-        "method": "POST"
-    });
+    let pttbody = null;
+    let pttarr = null;
+    let yesterday = null;
 
-    let pttbody = await pttprice.json();
+    try {
+        const pttprice = await fetch("https://www.pttor.com/wp-admin/admin-ajax.php", {
+            "headers": {
+              "accept": "*/*",
+              "accept-language": "th-TH,th;q=0.9,en;q=0.8",
+              "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+              "priority": "u=1, i",
+              "sec-ch-ua": "\"Not(A:Brand\";v=\"99\", \"Google Chrome\";v=\"133\", \"Chromium\";v=\"133\"",
+              "sec-ch-ua-mobile": "?0",
+              "sec-ch-ua-platform": "\"macOS\"",
+              "sec-fetch-dest": "empty",
+              "sec-fetch-mode": "cors",
+              "sec-fetch-site": "same-origin",
+              "x-requested-with": "XMLHttpRequest",
+              "cookie": "_ga=GA1.1.831413899.1739374030; hidecta=no; OptanonConsent=isGpcEnabled=0&datestamp=Wed+Feb+12+2025+22%3A27%3A14+GMT%2B0700+(Indochina+Time)&version=202409.2.0&browserGpcFlag=0&isIABGlobal=false&hosts=&landingPath=NotLandingPage&groups=C0001%3A1%2CC0002%3A0%2CC0004%3A0&AwaitingReconsent=false; _ga_P1MB04T1HD=GS1.1.1739374029.1.1.1739374035.0.0.0; pll_language=en",
+              "Referer": "https://www.pttor.com/news/oil-price",
+              "Referrer-Policy": "strict-origin-when-cross-origin"
+            },
+            "body": "action=fetch_oil_prices&province=%E0%B8%81%E0%B8%A3%E0%B8%B8%E0%B8%87%E0%B9%80%E0%B8%97%E0%B8%9E%E0%B8%A1%E0%B8%AB%E0%B8%B2%E0%B8%99%E0%B8%84%E0%B8%A3&month="+(date1.getMonth() + 1)+"&year="+(date1.getFullYear() + 543),
+            "method": "POST"
+        });
+        pttbody = await pttprice.json();
+    } catch (error) {
+        // pttor.com often answers with an HTML page instead of JSON
+        console.log("pttor.com unavailable, using bangchak.co.th prices instead");
+        console.log(error.message);
+        pttbody = null;
+    }
 
     //console.log(pttbody);
-    let pttarr
-    let yesterday
-
     try {
         // pttarr = JSON.parse(pttbody.data[0].priceData);
         pttarr = pttbody.data[0].priceData;
@@ -348,7 +355,14 @@ async function getData() {
         pttarr = null;
     }
 
-    if (pttarr == null || pttbody.data.length == 1) {
+    if (pttarr == null || pttbody == null || !Array.isArray(pttbody.data) || pttbody.data.length == 0) {
+        // PTT price is unavailable -> fall back to bangchak.co.th API
+        console.log("pTtor price unavailable, falling back to Bangchak");
+        await applyBangchakPrices(arr);
+        pttarr = [];
+        yesterday = [];
+        pttbody = { data: [{ priceDate: 0 }] };
+    } else if (pttbody.data.length == 1) {
         // const backuppttprice = await fetch("https://orapiweb1.pttor.com/api/oilprice/search", {
         //     "headers": {
         //         "accept": "application/json, text/plain, */*",
@@ -454,15 +468,16 @@ async function getData() {
     pttlatest = pttarr
     pttlast = yesterday
 
-    // const yesterday = JSON.parse(pttbody.data[1]?.priceData);
-    const pttdate = new Date(pttbody.data[0].priceDate);
-    console.log('pttdate', pttdate);
+    if (pttbody && pttbody.data && pttbody.data[0] && pttarr && pttarr.length > 0) {
+        // const yesterday = JSON.parse(pttbody.data[1]?.priceData);
+        const pttdate = new Date(pttbody.data[0].priceDate);
+        console.log('pttdate', pttdate);
 
-    console.log('date1', date1);
+        console.log('date1', date1);
 
-    //if date1 is not same date as pttdate, get yesterday
-    //if (date1.getDate() != pttdate.getDate()) {
-    if (date1 > pttdate) {
+        //if date1 is not same date as pttdate, get yesterday
+        //if (date1.getDate() != pttdate.getDate()) {
+        if (date1 > pttdate) {
         pttarr.forEach(e => {
             if (e.OilTypeId == 'เบนซิน') {
                 arr[0][10] = arr[0][9]
@@ -507,6 +522,7 @@ async function getData() {
                 arr[1][11] = '' + e.Price
             }
         });
+    }
     }
     /*yesterday.forEach(e => {
         if (e.OilTypeId == 7) {
@@ -603,6 +619,68 @@ async function getData() {
     console.log('historical');
     console.log(historical);
     return [now, old, arr4];
+}
+
+function thaiMonthToNumber(text) {
+    const months = {
+        "ม.ค.": "01", "ก.พ.": "02", "มี.ค.": "03", "เม.ย.": "04",
+        "พ.ค.": "05", "มิ.ย.": "06", "ก.ค.": "07", "ส.ค.": "08",
+        "ก.ย.": "09", "ต.ค.": "10", "พ.ย.": "11", "ธ.ค.": "12"
+    };
+    for (const key in months) {
+        if (text.includes(key)) {
+            return months[key];
+        }
+    }
+    return null;
+}
+
+// Fill ULG + premium slots from bangchak.co.th API when pttor.com is down.
+// The bangchak historical scrape already fills arr[x][1..8]; PTT only adds
+// arr[x][9] (ULG/เบนซิน) and arr[x][11] (Super Power GSH95).
+async function applyBangchakPrices(arr) {
+    const response = await fetch('https://oil-price.bangchak.co.th/apioilprice2/th');
+    const body = await response.json();
+    const list = JSON.parse(body[0].OilList);
+    const find = (name) => list.find(o => o.OilName.includes(name));
+    const price = (item) => item ? Number(item.PriceTomorrow).toFixed(2) : '0.00';
+    const oldPrice = (item) => item ? Number(item.PriceToday).toFixed(2) : '0.00';
+
+    const gsh91 = find('แก๊สโซฮอล์ 91');
+    const gsh95 = find('แก๊สโซฮอล์ 95');
+    const hi98 = find('98');
+
+    // ULG estimate: gasohol 95 + (gasohol 95 - gasohol 91) spread
+    const ulgEstimate = (g, g91) => {
+        if (!g || !g91) return '0.00';
+        return (Number(g.PriceTomorrow) + (Number(g.PriceTomorrow) - Number(g91.PriceTomorrow))).toFixed(2);
+    };
+    const oldUlgEstimate = (g, g91) => {
+        if (!g || !g91) return '0.00';
+        return (Number(g.PriceToday) + (Number(g.PriceToday) - Number(g91.PriceToday))).toFixed(2);
+    };
+
+    // ULG (index 9) and Super Power GSH95 (index 11), approximated from Bangchak
+    arr[0][9] = ulgEstimate(gsh95, gsh91);
+    arr[1][9] = oldUlgEstimate(gsh95, gsh91);
+    arr[0][11] = price(hi98);
+    arr[1][11] = oldPrice(hi98);
+
+    // effective date from "ราคามีผล ณ วันที่ 3 ธ.ค. 69 เวลา 05.00 น."
+    const remark = body[0].OilRemark2 || '';
+    const remarkMatch = remark.match(/วันที่\s+(\d+)\s+(\S+)\s+(\d+)/);
+    if (remarkMatch) {
+        const month = thaiMonthToNumber(remarkMatch[2]);
+        if (month) {
+            const y = remarkMatch[3];
+            const yearBE = y.length <= 2 ? 2500 + parseInt(y) : parseInt(y) + 543;
+            arr[0][0] = remarkMatch[1].padStart(2, '0') + '/' + month + '/' + yearBE;
+        }
+    }
+    if (body[0].OilPriceDate) {
+        arr[1][0] = body[0].OilPriceDate.split(' ')[0];
+    }
+    console.log("bangchak fallback prices", arr[0][0], arr[1][0]);
 }
 
 function sparray(wow) {
@@ -2100,6 +2178,7 @@ fastify.get('/', async (request, reply) => {
                 console.log(pttlast);
                 console.log(data[0][0])
                 let pttlatesupdate = true;
+                if (Array.isArray(pttlatest) && pttlatest.length > 0) {
                 pttlatest.forEach(e => {
                         if (e.OilTypeId == 'เบนซิน') {
                         if (e.PriceDate.slice(0, 10) != data[0][0].split('/')[2] + '-' + data[0][0].split('/')[1] + '-' + data[0][0].split('/')[0]) {
@@ -2115,10 +2194,11 @@ fastify.get('/', async (request, reply) => {
                     })
 
                 pttlast.forEach(e => {
-                    if (e.OilTypeId == 'เบนซิน' && pttlatest == true) {
+                    if (e.OilTypeId == 'เบนซิน' && pttlatesupdate == true) {
                         data[1][9] = '' + e.Price
                     }
                 })
+                }
 
                 data[0][11] = '~' + data[0][11];
                 if (parseFloat(data[2][10]) > 0.5 || (noten == true && parseFloat(data[2][10]) > 0)) {
