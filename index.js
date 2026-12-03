@@ -356,9 +356,9 @@ async function getData() {
     }
 
     if (pttarr == null || pttbody == null || !Array.isArray(pttbody.data) || pttbody.data.length == 0) {
-        // PTT price is unavailable -> fall back to bangchak.co.th API
-        console.log("pTtor price unavailable, falling back to Bangchak");
-        await applyBangchakPrices(arr);
+        // PTT price is unavailable -> use historical bangchak.co.th data (already in arr)
+        console.log("pttor price unavailable, using bangchak historical prices");
+        applyBangchakPrices(arr);
         pttarr = [];
         yesterday = [];
         pttbody = { data: [{ priceDate: 0 }] };
@@ -621,66 +621,28 @@ async function getData() {
     return [now, old, arr4];
 }
 
-function thaiMonthToNumber(text) {
-    const months = {
-        "ม.ค.": "01", "ก.พ.": "02", "มี.ค.": "03", "เม.ย.": "04",
-        "พ.ค.": "05", "มิ.ย.": "06", "ก.ค.": "07", "ส.ค.": "08",
-        "ก.ย.": "09", "ต.ค.": "10", "พ.ย.": "11", "ธ.ค.": "12"
-    };
-    for (const key in months) {
-        if (text.includes(key)) {
-            return months[key];
-        }
-    }
-    return null;
-}
+// Fill the PTT-only slots when pttor.com is down. Dates and indexes 1..8 for
+// both latest (arr[0]) and previous (arr[1]) come from
+// bangchak.co.th/th/oilprice/historical (scraped above into arr).
+function applyBangchakPrices(arr) {
+    // ensure 12 slots exist (scrape fallback rows may have only 9)
+    while (arr[0].length < 12) arr[0].push('0');
+    while (arr[1].length < 12) arr[1].push('0');
 
-// Fill ULG + premium slots from bangchak.co.th API when pttor.com is down.
-// The bangchak historical scrape already fills arr[x][1..8]; PTT only adds
-// arr[x][9] (ULG/เบนซิน) and arr[x][11] (Super Power GSH95).
-async function applyBangchakPrices(arr) {
-    const response = await fetch('https://oil-price.bangchak.co.th/apioilprice2/th');
-    const body = await response.json();
-    const list = JSON.parse(body[0].OilList);
-    const find = (name) => list.find(o => o.OilName.includes(name));
-    const price = (item) => item ? Number(item.PriceTomorrow).toFixed(2) : '0.00';
-    const oldPrice = (item) => item ? Number(item.PriceToday).toFixed(2) : '0.00';
-
-    const gsh91 = find('แก๊สโซฮอล์ 91');
-    const gsh95 = find('แก๊สโซฮอล์ 95');
-    const hi98 = find('98');
-
-    // ULG estimate: gasohol 95 + (gasohol 95 - gasohol 91) spread
-    const ulgEstimate = (g, g91) => {
-        if (!g || !g91) return '0.00';
-        return (Number(g.PriceTomorrow) + (Number(g.PriceTomorrow) - Number(g91.PriceTomorrow))).toFixed(2);
-    };
-    const oldUlgEstimate = (g, g91) => {
-        if (!g || !g91) return '0.00';
-        return (Number(g.PriceToday) + (Number(g.PriceToday) - Number(g91.PriceToday))).toFixed(2);
+    // ULG (index 9) estimated from gasohol 95/91 spread,
+    // Super Power GSH95 (index 11) proxied by Hi Premium 98 (index 4)
+    const ulgEstimate = (g95, g91) => {
+        const p95 = parseFloat(g95);
+        const p91 = parseFloat(g91);
+        if (isNaN(p95) || isNaN(p91)) return '0.00';
+        return (p95 + (p95 - p91)).toFixed(2);
     };
 
-    // ULG (index 9) and Super Power GSH95 (index 11), approximated from Bangchak
-    arr[0][9] = ulgEstimate(gsh95, gsh91);
-    arr[1][9] = oldUlgEstimate(gsh95, gsh91);
-    arr[0][11] = price(hi98);
-    arr[1][11] = oldPrice(hi98);
-
-    // effective date from "ราคามีผล ณ วันที่ 3 ธ.ค. 69 เวลา 05.00 น."
-    const remark = body[0].OilRemark2 || '';
-    const remarkMatch = remark.match(/วันที่\s+(\d+)\s+(\S+)\s+(\d+)/);
-    if (remarkMatch) {
-        const month = thaiMonthToNumber(remarkMatch[2]);
-        if (month) {
-            const y = remarkMatch[3];
-            const yearBE = y.length <= 2 ? 2500 + parseInt(y) : parseInt(y) + 543;
-            arr[0][0] = remarkMatch[1].padStart(2, '0') + '/' + month + '/' + yearBE;
-        }
-    }
-    if (body[0].OilPriceDate) {
-        arr[1][0] = body[0].OilPriceDate.split(' ')[0];
-    }
-    console.log("bangchak fallback prices", arr[0][0], arr[1][0]);
+    arr[0][9] = ulgEstimate(arr[0][8], arr[0][7]);
+    arr[1][9] = ulgEstimate(arr[1][8], arr[1][7]);
+    arr[0][11] = arr[0][4];
+    arr[1][11] = arr[1][4];
+    console.log("bangchak historical fallback prices", arr[0][0], arr[1][0]);
 }
 
 function sparray(wow) {
