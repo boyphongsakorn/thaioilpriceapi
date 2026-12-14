@@ -2503,6 +2503,65 @@ fastify.get('/image', async (req, res) => {
     //return screenshotbody;
 })
 
+fastify.get('/newimage', async (req, res) => {
+    let location = '';
+    let lastupdate = '';
+    let imageexist = false;
+    const imageName = 'newimage.jpg';
+    const lastupdateName = 'newimage-lastupdate.txt';
+
+    try {
+        const check = await fetch('https://topapi.pwisetthon.com/?info=true');
+        const checkbody = await check.json();
+        lastupdate = checkbody.info.lastupdate || '';
+    } catch (error) {
+        console.log('newimage lastupdate error', error);
+    }
+
+    try {
+        fs.writeFileSync(lastupdateName, lastupdate);
+        location = '';
+    } catch (error) {
+        try {
+            fs.writeFileSync('/tmp/' + lastupdateName, lastupdate);
+        } catch (err) {
+            console.log(err);
+        }
+        location = '/tmp/';
+    }
+
+    try {
+        imageexist = fs.existsSync(location + imageName);
+    } catch (err) {
+        console.log(err);
+        imageexist = false;
+    }
+
+    res.header('content-type', 'image/jpeg');
+
+    if (imageexist && lastupdate && lastupdate === fs.readFileSync(location + lastupdateName, 'utf8')) {
+        return fs.readFileSync(location + imageName);
+    }
+
+    let finish = false;
+    let screenshotbody;
+    while (finish === false) {
+        const screenshot = await fetch('https://api.apiflash.com/v1/urltoimage?access_key=' + process.env.aaf + '&url=https%3A%2F%2Fpwisetthon.com%2Fthaioilpriceapi%2Fnewindex.html&format=jpeg&width=1280&height=720&fresh=true&wait_until=network_idle');
+        screenshotbody = await screenshot.buffer();
+        console.log(screenshotbody.length);
+        if (screenshotbody.length > 2000) {
+            try {
+                fs.writeFileSync(location + imageName, screenshotbody);
+            } catch (error) {
+                fs.writeFileSync('/tmp/' + imageName, screenshotbody);
+            }
+            finish = true;
+        }
+        console.log(finish);
+    }
+    return screenshotbody;
+})
+
 const start = async () => {
     try {
         await fastify.listen({ port: port, host: '0.0.0.0' })
