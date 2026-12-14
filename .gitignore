@@ -105,3 +105,4 @@ dist
 
 test.js
 .DS_Store
+.opencode/opencode.json
